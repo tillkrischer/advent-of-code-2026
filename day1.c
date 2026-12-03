@@ -8,8 +8,13 @@ typedef struct {
     long value;
 } Entry;
 
+typedef struct {
+    long part1;
+    long part2;
+} Result;
+
 static void parse_file(FILE *f, long **nums);
-static long solve(long *nums);
+static Result solve(long *nums);
 
 int main(int argc, char *argv[]) {
     if (argc != 2) {
@@ -22,8 +27,9 @@ int main(int argc, char *argv[]) {
     parse_file(f, &nums);
     fclose(f);
 
-    long result = solve(nums);
-    printf("%ld\n", result);
+    Result result = solve(nums);
+    printf("%ld\n", result.part1);
+    printf("%ld\n", result.part2);
 
     arrfree(nums);
     return 0;
@@ -35,23 +41,29 @@ static int cmp_entry_desc(const void *pa, const void *pb) {
     return b->value - a->value;
 }
 
-static long solve(long* nums) {
+static Result solve(long* nums) {
     Entry *map = NULL;
     for (long i = 0; i < arrlen(nums); i++) {
         long curr = hmget(map, nums[i]);
         hmput(map, nums[i], curr+1);
     }
+    long n = hmlen(map);
     Entry *sorted = NULL;
-    for (long i = 0; i < hmlen(map); i++) {
+    for (long i = 0; i < n; i++) {
         arrput(sorted, map[i]);
     }
-    qsort(sorted, arrlen(sorted), sizeof sorted[0], cmp_entry_desc);
-    long result = sorted[0].key * sorted[1].key * sorted[2].key;
+
+    qsort(sorted, n, sizeof sorted[0], cmp_entry_desc);
+    long part1 = sorted[0].key * sorted[1].key * sorted[2].key;
+    long part2 = sorted[n-1].key * sorted[n-2].key * sorted[n-3].key;
 
     hmfree(map);
     arrfree(sorted);
 
-    return result;
+    return (Result){
+        .part1 = part1,
+        .part2 = part2,
+    };
 }
 
 static void parse_file(FILE *f, long **nums) {
