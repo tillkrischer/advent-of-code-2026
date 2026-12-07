@@ -4,3 +4,4 @@
 day[1-9]
 day1[0-9]
 day2[0-5]
+day*-san
