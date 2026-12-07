@@ -8,11 +8,8 @@ typedef struct {
     long length;
 } Barcode;
 
-static Barcode appended_barcode(Barcode b, char next);
-static bool is_valid_instruction(Barcode b, Barcode instr);
 static long find_shortest_instr_length(Barcode b);
-
-const char *colors = "roygbv";
+static bool instr_possible(Barcode b, long step);
 
 int main(int argc, char *argv[]) {
     if (argc != 2) {
@@ -39,73 +36,72 @@ int main(int argc, char *argv[]) {
         p++;
     }
 
-    long sum = 0;
+    long part1 = 0;
     for (long i = 0; i < arrlen(barcodes); i++) {
-        sum += find_shortest_instr_length(barcodes[i]);
+        part1 += find_shortest_instr_length(barcodes[i]);
     }
 
-    printf("%ld\n", sum);
+    printf("%ld\n", part1);
+
+    long total_length = 0;
+    for (long i = 0; i < arrlen(barcodes); i++) {
+        total_length += barcodes[i].length;
+    }
+    Barcode joined_barcode = {
+        .code = malloc(total_length),
+        .length = total_length,
+    };
+    long offset = 0;
+    for (long i = 0; i < arrlen(barcodes); i++) {
+        memcpy(joined_barcode.code + offset, barcodes[i].code, barcodes[i].length);
+        offset += barcodes[i].length;
+    }
+
+    long part2 = find_shortest_instr_length(joined_barcode);
+    printf("%ld\n", part2);
 
     arrfree(barcodes);
     free(buffer);
     return 0;
 }
 
-
-static long find_shortest_instr_length(Barcode b) {
-    long shortest_instr = -1; 
-    Barcode *Q = NULL;
-    Barcode start = {
-        .code = malloc(0),
-        .length = 0,
-    };
-    arrput(Q, start);
-    for (long head = 0; head < arrlen(Q); head++) {
-        Barcode curr = Q[head];
-        long i = curr.length;
-        if (i > 0) {
-            if (is_valid_instruction(b, curr)) {
-                shortest_instr = i;
-                break;
-            }
+static long possible_chars(Barcode b, long step, long i) {
+    char seen = '?';
+    while (i < b.length) {
+        char c = b.code[i];
+        if (seen == '?' && c != '?') {
+            seen = c;
         }
-        if (i < b.length) {
-            if (b.code[i] == '?') {
-                for (long j = 0; j < 6; j++) {
-                    Barcode next = appended_barcode(curr, colors[j]);
-                    arrput(Q, next);
-                }
-            } else {
-                Barcode next = appended_barcode(curr, b.code[i]);
-                arrput(Q, next);
-            }
+        if (seen != '?' && c != '?' && c != seen) {
+            return 0;
         }
+        i += step;
     }
-    for (long i = 0; i < arrlen(Q); i++) {
-        free(Q[i].code);
+    if (seen == '?') {
+        return 6;
     }
-    arrfree(Q);
-
-    return shortest_instr;
+    return 1;
 }
 
-static bool is_valid_instruction(Barcode b, Barcode instr) {
-    for (long i = 0; i < b.length; i++) {
-        if (b.code[i] != '?' && b.code[i] != instr.code[i % instr.length]) {
+static bool instr_possible(Barcode b, long step) {
+    for (long i = 0; i < step; i++) {
+        long poss = possible_chars(b, step, i);
+        if (poss == 0) {
             return false;
         }
     }
     return true;
 }
 
-static Barcode appended_barcode(Barcode b, char next) {
-    char *code = malloc(b.length + 1);
-    memcpy(code, b.code, b.length);
-    code[b.length] = next;
-    return (Barcode){
-        .code =  code,
-        .length = b.length + 1,
-    };
+static long find_shortest_instr_length(Barcode b) {
+    long instr_len = 1;
+    while (instr_len <= b.length) {
+        if (instr_possible(b, instr_len))  {
+            return instr_len;
+        }
+        instr_len++;
+    }
+    return -1;
 }
 
 
