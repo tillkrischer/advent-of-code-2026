@@ -17,11 +17,11 @@ typedef struct {
 } KVPair;
 
 static bool parse_button(char **p, char* end, Button *button);
-static void print_button(Button button);
 static long apply_button(long n, Button button);
 static long replace_digit(long n, long from, long to);
 static long to_octal(long n);
-static void try_presses(long n, long remaining, KVPair **seen, Button *buttons);
+static void try_presses_limited(long n, long remaining, KVPair **seen, Button *buttons);
+static void try_presses_unlimited(long n, KVPair **seen, Button *buttons);
 
 int main(int argc, char *argv[]) {
     if (argc != 2) {
@@ -44,19 +44,26 @@ int main(int argc, char *argv[]) {
         arrput(buttons, b);
     }
 
-    // for (long i = 0; i < arrlen(buttons); i++) {
-    //     print_button(buttons[i]);
-    // }
-
     KVPair *seen = NULL;
-    try_presses(0, 3, &seen, buttons);
-    long sum = 0;
+    try_presses_limited(0, 3, &seen, buttons);
+    long part1 = 0;
     for (long i = 0; i < hmlen(seen); i++) {
         if (seen[i].value == 1) {
-            sum += seen[i].key;
+            part1 += seen[i].key;
         }
     }
-    printf("%ld\n", sum);
+    printf("%ld\n", part1);
+    hmfree(seen);
+
+    try_presses_unlimited(0, &seen, buttons);
+    long part2 = 0;
+    for (long i = 0; i < hmlen(seen); i++) {
+        if (seen[i].value == 1) {
+            part2 += seen[i].key;
+        }
+    }
+    printf("%ld\n", part2);
+    hmfree(seen);
 
     arrfree(buttons);
     hmfree(seen);
@@ -64,36 +71,27 @@ int main(int argc, char *argv[]) {
     return 0;
 }
 
-static void try_presses(long n, long remaining, KVPair **seen, Button *buttons) {
+static void try_presses_limited(long n, long remaining, KVPair **seen, Button *buttons) {
     hmput(*seen, n, 1);
     if (remaining == 0) return;
 
     for (long i = 0; i < arrlen(buttons); i++) {
         long next = apply_button(n, buttons[i]);
-        try_presses(next, remaining-1, seen, buttons);
+        try_presses_limited(next, remaining-1, seen, buttons);
     }
 }
 
-static void print_button(Button button) {
-    switch (button.type) {
-    case DIGT:
-        printf("digit %ld\n", button.op1);
-        break;
-    case BKSP:
-        printf("bksp\n");
-        break;
-    case DIV:
-        printf("div %ld\n", button.op1);
-        break;
-    case MUL:
-        printf("mul %ld\n", button.op1);
-        break;
-    case REPL:
-        printf("repl %ld->%ld\n", button.op1, button.op2);
-        break;
-    case OCT:
-        printf("oct\n");
-        break;
+static void try_presses_unlimited(long n, KVPair **seen, Button *buttons) {
+    if (hmget(*seen, n) == 1) {
+        return;
+    }
+    hmput(*seen, n, 1);
+
+    for (long i = 0; i < arrlen(buttons); i++) {
+        long next = apply_button(n, buttons[i]);
+        if (next <= 9999) {
+            try_presses_unlimited(next, seen, buttons);
+        }
     }
 }
 
