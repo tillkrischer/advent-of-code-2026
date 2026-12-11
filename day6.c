@@ -15,8 +15,25 @@ typedef struct {
     long value;
 } NumberEntry;
 
+typedef struct {
+    long x;
+    long y;
+} Point;
+
+typedef struct {
+    long key;
+    Point value;
+} PointEntry;
+
+typedef struct {
+    long key;
+    bool value;
+} BoolEntry;
+
 static void parse(char *p, ArrayEntry **edges);
-static long find_middle(ArrayEntry *edges);
+static void build_grid(ArrayEntry *edges, long ***grid);
+static long find_middle(long **grid);
+static Point align(long **grid);
 
 int main(int argc, char *argv[]) {
     if (argc != 2) {
@@ -34,91 +51,175 @@ int main(int argc, char *argv[]) {
     ArrayEntry *edges = NULL;
     parse(buffer, &edges);
 
-    long middle = find_middle(edges);
+    long **grid = NULL;
+    build_grid(edges, &grid);
+
+    long middle = find_middle(grid);
     printf("%ld\n", middle);
-     
-    // for (long i = 0; i < hmlen(edges); i++) {
-    //     printf("%ld: ", edges[i].key);
-    //     for (long j = 0; j < arrlen(edges[i].value); j++) {
-    //         printf("%ld,", edges[i].value[j]);
-    //     }
-    //     printf("\n");
-    // }
+
+    Point control_point = align(grid);
+    printf("%ld,%ld\n", control_point.x, control_point.y);
 
     for (long i = 0; i < hmlen(edges); i++) {
         arrfree(edges[i].value);
     }
     hmfree(edges);
+    for (long i = 0; i < arrlen(grid); i++) {
+        arrfree(grid[i]);
+    }
+    arrfree(grid);
 
     free(buffer);
     return 0;
 }
 
-static void bfs(ArrayEntry *edges, NumberEntry** dists, long start) {
-    hmput(*dists, start, 0);
-    long *Q = NULL;
-    arrpush(Q, start);
-    for (long head = 0; head < arrlen(Q); head++) {
-        long curr = Q[head];
-        long curr_dist = hmget(*dists, curr);
-        long *curr_nbhs = hmget(edges, curr);
-        for (long i = 0; i < arrlen(curr_nbhs); i++) {
-            long nbh = curr_nbhs[i];
-            long nbh_dist = hmget(*dists, nbh);
-            if (nbh_dist == 0) {
-                hmput(*dists, nbh, curr_dist+1);
-                arrpush(Q, nbh);
+static void rotate(long **grid) {
+    long n = arrlen(grid);
+    long **temp = NULL;
+    for (long i = 0; i < n; i++) {
+        long *row = NULL;
+        for (long j = 0; j < n; j++) {
+            arrpush(row, grid[j][n - i - 1]);
+        }
+        arrpush(temp, row);
+    }
+    for (long i = 0; i < n; i++) {
+        for (long j = 0; j < n; j++) {
+            grid[i][j] = temp[i][j];
+        }
+    }
+    for (long i = 0; i < n; i++) {
+        arrfree(temp[i]);
+    }
+    arrfree(temp);
+}
+
+static void flip(long **grid) {
+    long n = arrlen(*grid);
+    for (long i = 0; i < n; i++) {
+        for (long j = 0; j < n / 2; j++) {
+            long temp = grid[i][j];
+            grid[i][j] = grid[i][n - j - 1];
+            grid[i][n - j - 1] = temp;
+        }
+    }
+}
+
+static bool check_grid(long **grid, Point *control) {
+    // long control_node = 7;
+    // Point anchors[3] = {
+    //     {11, 20},
+    //     {10, 22},
+    //     {12, 20},
+    // };
+    long control_node = 2026;
+    Point anchors[3] = {
+        {47, 30},
+        {29, 59},
+        {56, 35},
+    };
+    Point deltas[3];
+    for (long i = 0; i < arrlen(grid); i++) {
+        for (long j = 0; j < arrlen(grid[0]); j++) {
+            long n = grid[i][j];
+            if (n == 1 || n == 2 || n == 3) {
+                long dx = anchors[n - 1].x - i;
+                long dy = anchors[n - 1].y - j;
+                deltas[n - 1] = (Point){.x = dx, .y = dy};
+            }
+            if (n == control_node) {
+                control->x = i;
+                control->y = j;
             }
         }
     }
-    arrfree(Q);
+    if (deltas[0].x == deltas[1].x && deltas[1].x == deltas[2].x &&
+        deltas[0].y == deltas[1].y && deltas[1].y == deltas[2].y) {
+        control->x += deltas[0].x;
+        control->y += deltas[0].y;
+        return true;
+    }
+    return false;
 }
 
-static bool is_equidistant(NumberEntry *dists[4], long node) {
-    long dist = hmget(dists[0], node);
-    long prev;
-    for (long i = 1; i < 4; i++) {
-        prev = dist;
-        dist = hmget(dists[i], node);
-        if (prev != dist) {
-            return false;
+
+static Point align(long **grid) {
+    for (long i = 0; i < 2; i++) {
+        for (long j = 0; j < 4; j++) {
+            Point control;
+            if(check_grid(grid, &control)) {
+                return control;
+            }
+
+            rotate(grid);
+        }
+        flip(grid);
+    }
+    assert(false);
+}
+
+static long find_middle(long **grid) {
+    long x = arrlen(grid) / 2;
+    long y = arrlen(grid[0]) / 2;
+    return grid[x][y];
+}
+
+static long get_border_nbh(ArrayEntry *edges, BoolEntry *seen, long node) {
+    long *nbhs = hmget(edges, node);
+    for (long i = 0; i < arrlen(nbhs); i++) {
+        long nbh = nbhs[i];
+        long *nbh_edges = hmget(edges, nbh);
+        if (hmgeti(seen, nbh) == -1 && arrlen(nbh_edges) < 4) {
+            return nbh;
         }
     }
-    return true;
+    assert(false);
+    return 0;
 }
 
-static long find_middle(ArrayEntry *edges) {
-    NumberEntry *dists[4] = {NULL, NULL, NULL, NULL};
-
+static void get_first_row(ArrayEntry *edges, BoolEntry **seen, long ***grid) {
     long corner = 0;
     for (long i = 0; i < hmlen(edges); i++) {
         if (arrlen(edges[i].value) == 2) {
-            bfs(edges, dists + corner, edges[i].key);
-            corner++;
-        }
-    }
-
-    // for (long i = 0; i < 4; i++) {
-    //     printf("%ld: \n", i);
-    //     for (long j = 0; j < hmlen(dists[i]); j++) {
-    //         printf("%ld: %ld\n", dists[i][j].key, dists[i][j].value);
-    //     }
-    // }
-
-
-    long middle = 0;
-    for (long i = 0; i < hmlen(edges); i++) {
-        long node = edges[i].key;
-        if (is_equidistant(dists, node)) {
-            middle = node;
+            corner = edges[i].key;
             break;
         }
     }
+    assert(corner != 0);
+    long *first_row = NULL;
+    long curr = corner;
+    do {
+        arrpush(first_row, curr);
+        hmput(*seen, curr, true);
+        curr = get_border_nbh(edges, *seen, curr);
+    } while (arrlen(hmget(edges, curr)) > 2);
+    arrpush(first_row, curr);
+    hmput(*seen, curr, true);
+    arrpush(*grid, first_row);
+}
 
-    for (long i = 0; i < 4; i++ ) {
-        hmfree(dists[i]);
+static void get_next_row(ArrayEntry *edges, BoolEntry **seen, long ***grid) {
+    long *prev_row = (*grid)[arrlen(*grid)-1];
+    long *row = NULL;
+    for (long i = 0; i < arrlen(prev_row); i++) {
+        long *nbhs = hmget(edges, prev_row[i]);
+        for (long j = 0; j < arrlen(nbhs); j++) {
+            long nbh = nbhs[j];
+            if (!hmget(*seen, nbh)) {
+                arrpush(row, nbh);
+                hmput(*seen, nbh, true);
+            }
+        }
     }
-    return middle;
+    arrpush(*grid, row);
+}
+
+static void build_grid(ArrayEntry *edges, long ***grid) {
+    BoolEntry *seen = NULL;
+    get_first_row(edges, &seen, grid);
+    while (hmlen(seen) < hmlen(edges)) {
+        get_next_row(edges, &seen, grid);
+    }
 }
 
 static void add_edge(ArrayEntry **edges, long from, long to) {
@@ -159,5 +260,6 @@ static bool parse_line(char **p, ArrayEntry **edges) {
 }
 
 static void parse(char *p, ArrayEntry **edges) {
-    while(parse_line(&p, edges));
-} 
+    while (parse_line(&p, edges))
+        ;
+}
