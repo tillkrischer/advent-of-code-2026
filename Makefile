@@ -1,5 +1,6 @@
 CC = clang
 CFLAGS = -Wall -Wextra -std=c23 -g -O0
+LDLIBS = -lm
 
 SOURCES := $(wildcard day*.c)
 DAYS := $(SOURCES:.c=)
@@ -9,7 +10,7 @@ DAYS := $(SOURCES:.c=)
 all: $(DAYS)
 
 $(DAYS): %: %.c
-	$(CC) $(CFLAGS) -o $@ $<
+	$(CC) $(CFLAGS) -o $@ $< $(LDLIBS)
 
 clean:
 	rm -f $(DAYS) $(SAN_DAYS)
@@ -19,4 +20,4 @@ SAN_DAYS := $(addsuffix -san,$(DAYS))
 sanitize: $(SAN_DAYS)
 
 $(SAN_DAYS): %-san: %.c
-	$(CC) $(CFLAGS) -fsanitize=address,undefined -fno-omit-frame-pointer -o $@ $<
+	$(CC) $(CFLAGS) -fsanitize=address,undefined -fno-omit-frame-pointer -o $@ $< $(LDLIBS)

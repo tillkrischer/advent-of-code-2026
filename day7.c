@@ -4,6 +4,8 @@
 #include "stb_ds.h"
 
 #define EPS 1e-9
+// Key of the constant column; not a valid id in the input
+#define CONST_KEY "="
 
 typedef struct {
     char *key;
@@ -42,11 +44,11 @@ int main(int argc, char *argv[]) {
     reduce(yeqs, ids);
     double x = read_solution(xeqs, "SHOVEL");
     double y = read_solution(yeqs, "SHOVEL");
-    printf("%ld,%ld\n", (long)x, (long)y);
+    printf("%ld,%ld\n", lround(x), lround(y));
 
     x = read_solution(xeqs, "X");
     y = read_solution(yeqs, "X");
-    printf("%ld,%ld\n", (long)x, (long)y);
+    printf("%ld,%ld\n", lround(x), lround(y));
 
     for (long i = 0; i < arrlen(xeqs); i++) {
         shfree(xeqs[i]);
@@ -63,7 +65,7 @@ static double read_solution(DoubleEntry **matrix, char* key) {
     for (long i = 0; i < arrlen(matrix); i++) {
        double coeff = shget(matrix[i], key);
        if (fabs(coeff - 1.0) < EPS) {
-           return shget(matrix[i], "VVV");
+           return shget(matrix[i], CONST_KEY);
        }
     }
     assert(false);
@@ -97,6 +99,9 @@ static void reduce(DoubleEntry **matrix, IndexEntry *ids) {
         for (long j = 0; j < rows; j++) {
             if (j != r) {
                 double factor = shget(matrix[j], ids[lead].key);
+                if (fabs(factor) <= EPS) {
+                    continue;
+                }
                 for (long k = 0; k < shlen(matrix[r]); k++) {
                     double next = shget(matrix[j], matrix[r][k].key) - factor * matrix[r][k].value;
                     shput(matrix[j], matrix[r][k].key, next);
@@ -133,15 +138,15 @@ static void parse(FILE *f, DoubleEntry ***xeqs, DoubleEntry ***yeqs, IndexEntry 
             track_id(ids, op1);
             shput(xrow, key, 1.0);
             shput(xrow, op1, -1.0);
-            shput(xrow, "VVV", x);
+            shput(xrow, CONST_KEY, x);
             shput(yrow, key, 1.0);
             shput(yrow, op1, -1.0);
-            shput(yrow, "VVV", y);
+            shput(yrow, CONST_KEY, y);
         } else if (sscanf(value, " at %ld,%ld", &x, &y) == 2) {
             shput(xrow, key, 1.0);
-            shput(xrow, "VVV", x);
+            shput(xrow, CONST_KEY, x);
             shput(yrow, key, 1.0);
-            shput(yrow, "VVV", y);
+            shput(yrow, CONST_KEY, y);
         } else if (sscanf(value, " between %s and %s", op1, op2) == 2) {
             track_id(ids, op1);
             track_id(ids, op2);
@@ -158,6 +163,6 @@ static void parse(FILE *f, DoubleEntry ***xeqs, DoubleEntry ***yeqs, IndexEntry 
         arrpush(*xeqs, xrow);
         arrpush(*yeqs, yrow);
     }
-    shput(*ids, "VVV", shlen(*ids));
+    shput(*ids, CONST_KEY, shlen(*ids));
 }
 
