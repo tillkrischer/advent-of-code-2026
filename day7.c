@@ -1,34 +1,23 @@
 #include <stdio.h>
+#include <math.h>
 #define STB_DS_IMPLEMENTATION
 #include "stb_ds.h"
 
-typedef struct {
-    long x;
-    long y;
-} Point;
-
-typedef enum { FROM, AT, BETWEEN, CONT } InstructionType;
-
-typedef struct {
-    InstructionType type;
-    Point p;
-    char op1[64];
-    char op2[64];
-} Instruction;
+#define EPS 1e-9
 
 typedef struct {
     char *key;
-    Instruction *value;
-} InstructionEntry;
+    double value;
+} DoubleEntry;
 
 typedef struct {
     char *key;
-    bool value;
-} BoolEntry;
+    long value;
+} IndexEntry;
 
-static void print_instruction(Instruction instr);
-static void parse(FILE *f, InstructionEntry **instructions);
-static bool get_position(InstructionEntry *instructions_map, char *key, Point *p, BoolEntry **seen);
+static void parse(FILE *f, DoubleEntry ***xeqs, DoubleEntry ***yeqs, IndexEntry **ids);
+static void reduce(DoubleEntry **matrix, IndexEntry *ids);
+static double read_solution(DoubleEntry **matrix, char* key);
 
 int main(int argc, char *argv[]) {
     if (argc != 2) {
@@ -42,186 +31,133 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    InstructionEntry *instructions_map = NULL;
-    sh_new_strdup(instructions_map);
-    parse(f, &instructions_map);
+    DoubleEntry **xeqs = NULL;
+    DoubleEntry **yeqs = NULL;
+    IndexEntry *ids = NULL;
+    sh_new_strdup(ids);
+    parse(f, &xeqs, &yeqs, &ids);
     fclose(f);
 
-    // for (long i = 0; i < shlen(instructions_map); i++) {
-    //     printf("%s:\n", instructions_map[i].key);
-    //     for (long j = 0; j < arrlen(instructions_map[i].value); j++) {
-    //         print_instruction(instructions_map[i].value[j]);
-    //     }
-    // }
+    reduce(xeqs, ids);
+    reduce(yeqs, ids);
+    double x = read_solution(xeqs, "SHOVEL");
+    double y = read_solution(yeqs, "SHOVEL");
+    printf("%ld,%ld\n", (long)x, (long)y);
 
-    BoolEntry *seen = NULL;
-    sh_new_strdup(seen);
-    Point r;
-    if (!get_position(instructions_map, "SHOVEL", &r, &seen)) {
-        printf("shovel not found\n");
-        return 1;
-    }
-    printf("%ld,%ld\n", r.x, r.y);
+    x = read_solution(xeqs, "X");
+    y = read_solution(yeqs, "X");
+    printf("%ld,%ld\n", (long)x, (long)y);
 
-    shfree(seen);
-    sh_new_strdup(seen);
-    if (!get_position(instructions_map, "X", &r, &seen)) {
-        printf("x not found\n");
-        return 1;
+    for (long i = 0; i < arrlen(xeqs); i++) {
+        shfree(xeqs[i]);
+        shfree(yeqs[i]);
     }
-    printf("%ld,%ld\n", r.x, r.y);
+    arrfree(xeqs);
+    arrfree(yeqs);
+    shfree(ids);
 
     return 0;
 }
 
-static bool get_position(InstructionEntry *instructions_map, char *key,
-                         Point *p, BoolEntry **seen) {
-    printf("get_position %s\n", key);
-    shput(*seen, key, true);
-    Instruction *instructions = shget(instructions_map, key);
-    bool result = false;
-    for (long i = 0; i < arrlen(instructions); i++) {
-        Instruction instr = instructions[i];
-        if (instr.type == AT) {
-            *p = instr.p;
-            result = true;
-            goto cleanup;
-        } else if (instr.type == FROM) {
-            Point origin;
-            if (shget(*seen, instr.op1) ||
-                !get_position(instructions_map, instr.op1, &origin, seen)) {
-                continue;
-            }
-            *p = (Point){
-                .x = origin.x + instr.p.x,
-                .y = origin.y + instr.p.y,
-            };
-            result = true;
-            goto cleanup;
-        } else if (instr.type == BETWEEN) {
-            Point a, b;
-            if (shget(*seen, instr.op1) ||
-                !get_position(instructions_map, instr.op1, &a, seen)) {
-                continue;
-            }
-            if (shget(*seen, instr.op2) ||
-                !get_position(instructions_map, instr.op2, &b, seen)) {
-                continue;
-            }
-            *p = (Point){
-                .x = (a.x + b.x) / 2,
-                .y = (a.y + b.y) / 2,
-            };
-            result = true;
-            goto cleanup;
-        } else if (instr.type == CONT) {
-            Point a, b;
-            if (shget(*seen, instr.op1) ||
-                !get_position(instructions_map, instr.op1, &a, seen)) {
-                continue;
-            }
-            if (shget(*seen, instr.op2) ||
-                !get_position(instructions_map, instr.op2, &b, seen)) {
-                continue;
-            }
-            long dx = b.x - a.x;
-            long dy = b.y - a.y;
-            *p = (Point){
-                .x = b.x + dx,
-                .y = b.y + dy,
-            };
-            result = true;
-            goto cleanup;
-        } else {
-            assert(false);
-        }
+static double read_solution(DoubleEntry **matrix, char* key) {
+    for (long i = 0; i < arrlen(matrix); i++) {
+       double coeff = shget(matrix[i], key);
+       if (fabs(coeff - 1.0) < EPS) {
+           return shget(matrix[i], "VVV");
+       }
     }
-
-cleanup:
-    shput(*seen, key, false);
-    return result;
+    assert(false);
 }
 
-static void add_at_instr(InstructionEntry **instructions_map, char* key, long x, long y) {
-    Instruction *instructions = shget(*instructions_map, key);
-    Instruction i = {
-        .type = AT,
-        .p = {
-            .x = x,
-            .y = y,
-        },
-    };
-    arrpush(instructions, i);
-    shput(*instructions_map, key, instructions);
+static void reduce(DoubleEntry **matrix, IndexEntry *ids) {
+    long rows = arrlen(matrix);
+    long cols = shlen(ids);
+
+    long r = 0;
+    for (long lead = 0; lead < cols; lead++) {
+        if (r >= rows) {
+            break;
+        }
+        long i = r;
+        while (i < rows && fabs(shget(matrix[i], ids[lead].key)) <= EPS) {
+            i++;
+        }
+        if (i == rows) {
+            continue;
+        }
+        DoubleEntry *temp = matrix[r];
+        matrix[r] = matrix[i];
+        matrix[i] = temp;
+
+        double pivot = shget(matrix[r], ids[lead].key);
+        for (long j = 0; j < shlen(matrix[r]); j++) {
+            matrix[r][j].value /= pivot;
+        }
+
+        for (long j = 0; j < rows; j++) {
+            if (j != r) {
+                double factor = shget(matrix[j], ids[lead].key);
+                for (long k = 0; k < shlen(matrix[r]); k++) {
+                    double next = shget(matrix[j], matrix[r][k].key) - factor * matrix[r][k].value;
+                    shput(matrix[j], matrix[r][k].key, next);
+                }
+
+            }
+        }
+
+        r++;
+    }
 }
 
-static void add_from_instr(InstructionEntry **instructions_map, char* key, long x, long y, char op1[64]) {
-    Instruction *instructions = shget(*instructions_map, key);
-    Instruction i = {
-        .type = FROM,
-        .p = {
-            .x = x,
-            .y = y,
-        },
-    };
-    memcpy(i.op1, op1, 64);
-    arrpush(instructions, i);
-    shput(*instructions_map, key, instructions);
+
+static void track_id(IndexEntry **ids, char *id) {
+    if (shgeti(*ids, id) == -1) {
+        shput(*ids, id, shlen(*ids));
+    }
 }
 
-static void add_between_instr(InstructionEntry **instructions_map, char* key, char op1[64], char op2[64]) {
-    Instruction *instructions = shget(*instructions_map, key);
-    Instruction i = {
-        .type = BETWEEN,
-    };
-    memcpy(i.op1, op1, 64);
-    memcpy(i.op2, op2, 64);
-    arrpush(instructions, i);
-    shput(*instructions_map, key, instructions);
-}
-
-
-static void add_cont_instr(InstructionEntry **instructions_map, char* key, char op1[64], char op2[64]) {
-    Instruction *instructions = shget(*instructions_map, key);
-    Instruction i = {
-        .type = CONT,
-    };
-    memcpy(i.op1, op1, 64);
-    memcpy(i.op2, op2, 64);
-    arrpush(instructions, i);
-    shput(*instructions_map, key, instructions);
-}
-
-static void parse(FILE *f, InstructionEntry **instructions_map) {
+static void parse(FILE *f, DoubleEntry ***xeqs, DoubleEntry ***yeqs, IndexEntry **ids) {
     char key[64];
-    while (fscanf(f, "%s is", key) == 1) {
+    char value[64];
+    while (fscanf(f, "%s is %[^\n]", key, value) == 2) {
+        track_id(ids, key);
+
+        DoubleEntry *xrow = NULL;
+        DoubleEntry *yrow = NULL;
+        sh_new_strdup(xrow);
+        sh_new_strdup(yrow);
         long x, y;
         char op1[64];
         char op2[64];
-
-        if (fscanf(f, " %ld,%ld from %s", &x, &y, op1) == 3) {
-            add_from_instr(instructions_map, key, x, y, op1);
-            add_from_instr(instructions_map, op1, -x, -y, key);
-        } else if (fscanf(f, " at %ld,%ld", &x, &y) == 2) {
-            add_at_instr(instructions_map, key, x, y);
-        } else if (fscanf(f, " between %s and %s", op1, op2) == 2) {
-            add_between_instr(instructions_map, key, op1, op2);
-            add_cont_instr(instructions_map, op1, op2, key);
-            add_cont_instr(instructions_map, op2, op1, key);
+        if (sscanf(value, " %ld,%ld from %s", &x, &y, op1) == 3) {
+            track_id(ids, op1);
+            shput(xrow, key, 1.0);
+            shput(xrow, op1, -1.0);
+            shput(xrow, "VVV", x);
+            shput(yrow, key, 1.0);
+            shput(yrow, op1, -1.0);
+            shput(yrow, "VVV", y);
+        } else if (sscanf(value, " at %ld,%ld", &x, &y) == 2) {
+            shput(xrow, key, 1.0);
+            shput(xrow, "VVV", x);
+            shput(yrow, key, 1.0);
+            shput(yrow, "VVV", y);
+        } else if (sscanf(value, " between %s and %s", op1, op2) == 2) {
+            track_id(ids, op1);
+            track_id(ids, op2);
+            shput(xrow, key, 1.0);
+            shput(xrow, op1, -0.5);
+            shput(xrow, op2, -0.5);
+            shput(yrow, key, 1.0);
+            shput(yrow, op1, -0.5);
+            shput(yrow, op2, -0.5);
         } else {
             assert(false);
         }
+
+        arrpush(*xeqs, xrow);
+        arrpush(*yeqs, yrow);
     }
+    shput(*ids, "VVV", shlen(*ids));
 }
 
-static void print_instruction(Instruction instr) {
-    printf("\t");
-    if (instr.type == FROM) {
-        printf("from: %s %ld,%ld", instr.op1, instr.p.x, instr.p.y);
-    } else if (instr.type == AT) {
-        printf("at: %ld,%ld", instr.p.x, instr.p.y);
-    } else if (instr.type == BETWEEN) {
-        printf("between: %s %s", instr.op1, instr.op2);
-    }
-    printf("\n");
-}
