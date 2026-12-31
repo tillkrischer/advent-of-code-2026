@@ -219,24 +219,28 @@ static bool is_partial_cycle(Grid grid, Point start) {
 
 
 measure:
+    bool result = false;
     if (!is_cycle) {
-        return false;
+        goto cleanup;
     }
 
-    return shlen(seen) != grid.unobstr;
+    result = shlen(seen) != grid.unobstr;
+
+cleanup:
     shfree(seen);
+    return result;
 }
 
 static void get_options(Grid grid, Point p, char **options) {
     Dir *open = NULL;
     Dir *req = NULL;
+    Comb *combs = NULL;
     check_adj(grid.lines, p.y, p.x, &open, &req);
 
     if (arrlen(open) < 2 || arrlen(req) > 2) {
-        return;
+        goto cleanup;
     }
-
-    Comb *combs = NULL;
+    
     get_combs(open, &combs);
     for (long i = 0; i < arrlen(combs); i++) {
         bool has_required = true;
@@ -256,6 +260,7 @@ static void get_options(Grid grid, Point p, char **options) {
         }
     }
 
+cleanup:
     arrfree(combs);
     arrfree(open);
     arrfree(req);
